@@ -16,8 +16,6 @@ import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
 import reactor.core.publisher.Mono;
-import org.springframework.data.redis.core.ReactiveRedisTemplate;
-import org.springframework.beans.factory.annotation.Autowired;
 
 import javax.crypto.SecretKey;
 import java.nio.charset.StandardCharsets;
@@ -29,9 +27,6 @@ public class AuthenticationFilter implements GlobalFilter {
 
     @Value("${jwt.secret}")
     private String secret;
-
-    @Autowired
-    private ReactiveRedisTemplate<String, String> redisTemplate;
 
     private final List<String> openApiEndpoints = List.of(
             "/identity/api/auth/register",
@@ -65,32 +60,14 @@ public class AuthenticationFilter implements GlobalFilter {
                         .parseClaimsJws(token)
                         .getBody();
                 
-                String jti = claims.getId();
-                if (jti != null) {
-                    return redisTemplate.hasKey("blacklist:" + jti).flatMap(isBlacklisted -> {
-                        if (Boolean.TRUE.equals(isBlacklisted)) {
-                            return onError(exchange, "Token is blacklisted", HttpStatus.UNAUTHORIZED);
-                        }
-                        
-                        // Mutate request to add User Context
-                        ServerHttpRequest modifiedRequest = exchange.getRequest().mutate()
-                                .headers(httpHeaders -> {
-                                    httpHeaders.set("X-User-Id", claims.getSubject());
-                                    httpHeaders.set("X-User-Role", claims.get("role", String.class));
-                                })
-                                .build();
-                        return chain.filter(exchange.mutate().request(modifiedRequest).build());
-                    });
-                } else {
-                    // Mutate request to add User Context
-                    ServerHttpRequest modifiedRequest = exchange.getRequest().mutate()
-                            .headers(httpHeaders -> {
-                                httpHeaders.set("X-User-Id", claims.getSubject());
-                                httpHeaders.set("X-User-Role", claims.get("role", String.class));
-                            })
-                            .build();
-                    return chain.filter(exchange.mutate().request(modifiedRequest).build());
-                }
+                // Mutate request to add User Context
+                ServerHttpRequest modifiedRequest = exchange.getRequest().mutate()
+                        .headers(httpHeaders -> {
+                            httpHeaders.set("X-User-Id", claims.getSubject());
+                            httpHeaders.set("X-User-Role", claims.get("role", String.class));
+                        })
+                        .build();
+                return chain.filter(exchange.mutate().request(modifiedRequest).build());
 
             } catch (JwtException | IllegalArgumentException e) {
                 return onError(exchange, "Invalid or expired token", HttpStatus.UNAUTHORIZED);
